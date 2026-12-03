@@ -1,0 +1,46 @@
+name: Validacao isolada (sem publicacao)
+
+on:
+  push:
+    branches: [toqi-validacao-build]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: subosito/flutter-action@395322a6cded4e9ed503aebd4cc1965625f8e59a # v2.20.0
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+      - name: Gerar estrutura Android
+        run: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android --project-name souzas_bar --org com.souzasbar --no-pub /tmp/souzas_bar_scaffold
+            cp -R /tmp/souzas_bar_scaffold/android ./android
+          fi
+      - name: Configurar nome e icone
+        run: |
+          python3 - <<'PYNAME'
+          from pathlib import Path
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          s = s.replace('android:label="souzas_bar"', 'android:label="Comanda Souza\'s"')
+          s = s.replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@mipmap/launcher_icon"')
+          p.write_text(s)
+          PYNAME
+      - name: Instalar dependencias
+        run: flutter pub get
+      - name: Analisar
+        run: flutter analyze
+      - name: Testar
+        run: flutter test
+      - name: Gerar icones
+        run: dart run flutter_launcher_icons
+      - name: Compilar APK de validacao
+        run: flutter build apk --release
