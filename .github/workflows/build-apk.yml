@@ -11,11 +11,12 @@ jobs:
 
     steps:
       - name: Baixar codigo
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Preparar Flutter
-        uses: subosito/flutter-action@v2
+        uses: subosito/flutter-action@395322a6cded4e9ed503aebd4cc1965625f8e59a # v2.20.0
         with:
+          flutter-version: 3.50.1
           channel: stable
           cache: true
 
@@ -88,6 +89,12 @@ jobs:
       - name: Instalar dependencias
         run: flutter pub get
 
+      - name: Analisar codigo (informativos nao bloqueiam)
+        run: flutter analyze --no-fatal-infos
+
+      - name: Executar testes
+        run: flutter test
+
       - name: Gerar icones oficiais
         run: dart run flutter_launcher_icons
 
@@ -142,7 +149,7 @@ jobs:
           cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/souzas-bar-v-0.7.2.apk
 
       - name: Disponibilizar APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: souzas-bar-v-0.7.2
           path: build/app/outputs/flutter-apk/souzas-bar-v-0.7.2.apk

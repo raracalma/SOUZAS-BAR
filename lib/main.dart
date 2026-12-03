@@ -10,8 +10,26 @@ void main() => runApp(const SouzasBarApp());
 
 String money(double value) => 'R\$ ${value.toStringAsFixed(2).replaceAll('.', ',')}';
 
-double number(String value) =>
-    double.tryParse(value.trim().replaceAll(',', '.')) ?? 0;
+double? parseNumber(String value) {
+  final parsed = double.tryParse(value.trim().replaceAll(',', '.'));
+  return parsed != null && parsed.isFinite ? parsed : null;
+}
+
+double number(String value) => parseNumber(value) ?? 0;
+
+// Cash validation must use the same cent precision shown to the operator;
+// raw doubles can make e.g. 3 × R$ 0,10 slightly exceed R$ 0,30.
+bool coversTotal(double received, double total) =>
+    double.parse(received.toStringAsFixed(2)) >=
+    double.parse(total.toStringAsFixed(2));
+
+bool _sameCalendarDay(DateTime first, DateTime second) {
+  final localFirst = first.toLocal();
+  final localSecond = second.toLocal();
+  return localFirst.year == localSecond.year &&
+      localFirst.month == localSecond.month &&
+      localFirst.day == localSecond.day;
+}
 
 class OrderItem {
   String name;
@@ -119,10 +137,16 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  double get total => orders.fold(0, (sum, order) => sum + order.total);
+  // Não existe timestamp de fechamento; usa created_at como proxy, em data local.
+  double get closedTodayTotal {
+    final today = DateTime.now();
+    return orders
+        .where((order) => order.isClosed && _sameCalendarDay(order.createdAt, today))
+        .fold(0, (sum, order) => sum + order.total);
+  }
 
   Future<void> newOrder() async {
-    final result = await Navigator.push<BarOrder>(
+    await Navigator.push<BarOrder>(
       context,
       MaterialPageRoute(builder: (_) => const NewOrderScreen()),
     );
@@ -139,7 +163,7 @@ class _HomeScreenState extends State<HomeScreen> {
         backgroundColor: panel,
         title: const Text('Excluir comanda?'),
         content: Text(
-          'Deseja excluir a comanda de ${order.customer.isEmpty ? 'cliente sem nome' : order.customer}? Todos os produtos associados também serão removidos. Esta ação não pode ser desfeita.',
+          'Deseja remover da lista a comanda de ${order.customer.isEmpty ? 'cliente sem nome' : order.customer}? Os dados permanecem no banco, mas o aplicativo não oferece uma opção para restaurá-los.',
         ),
         actions: [
           TextButton(
@@ -152,7 +176,7 @@ class _HomeScreenState extends State<HomeScreen> {
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(dialogContext, true),
-            child: const Text('EXCLUIR'),
+            child: const Text('REMOVER DA LISTA'),
           ),
         ],
       ),
@@ -165,7 +189,7 @@ class _HomeScreenState extends State<HomeScreen> {
       await loadSavedOrders();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Comanda excluída com sucesso.')),
+        const SnackBar(content: Text('Comanda removida da lista.')),
       );
     } catch (e) {
       if (!mounted) return;
@@ -176,7 +200,7 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> editOrder(int index) async {
-    final result = await Navigator.push<BarOrder>(context,
+    await Navigator.push<BarOrder>(context,
       MaterialPageRoute(builder: (_) => NewOrderScreen(
         order: orders[index],
         readOnly: orders[index].isClosed,
@@ -255,12 +279,17 @@ class _HomeScreenState extends State<HomeScreen> {
                   const Text('TOTAL EM VENDAS',
                       style: TextStyle(color: muted, fontSize: 11, letterSpacing: 1.3)),
                   const SizedBox(height: 8),
-                  Text(money(total),
+                  Text(money(closedTodayTotal),
                       style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 5),
+                  const Text(
+                    'Comandas criadas hoje e já fechadas (sem data de fechamento)',
+                    style: TextStyle(color: muted, fontSize: 10),
+                  ),
                   const SizedBox(height: 19),
                   Row(
                     children: [
-                      _metric('CLIENTES', '${orders.length}'),
+                      _metric('TODAS AS COMANDAS', '${orders.length}'),
                       const SizedBox(width: 28),
                       _metric('COMANDAS ABERTAS', '${orders.where((order) => !order.isClosed).length}'),
                     ],
@@ -287,7 +316,7 @@ class _HomeScreenState extends State<HomeScreen> {
             Row(
               children: [
                 const Expanded(
-                  child: Text('Comandas do dia',
+                  child: Text('Comandas registradas',
                       style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
                 ),
                 TextButton.icon(
@@ -310,7 +339,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     Text('Nenhuma comanda por enquanto',
                         style: TextStyle(fontWeight: FontWeight.w700)),
                     SizedBox(height: 6),
-                    Text('As comandas abertas aparecerão aqui.',
+                    Text('As comandas registradas aparecerão aqui.',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: Color(0xFFFFD45A), fontSize: 12)),
                   ],
@@ -401,6 +430,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   String paymentMethod = '';
   late final List<_ItemFields> items;
   int? databaseOrderId;
+  bool isSaving = false;
   Future<void> _saveQueue = Future<void>.value();
   late final DateTime orderCreatedAt;
 
@@ -410,7 +440,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     databaseOrderId = widget.order?.id;
     orderCreatedAt = widget.order?.createdAt ?? DateTime.now();
     if (widget.order == null) {
-      items = [_ItemFields()];
+      items = [];
     } else {
       customerController.text = widget.order!.customer;
       paymentMethod = widget.order!.paymentMethod;
@@ -488,37 +518,67 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
   }
 
   void removeItem(int index) {
-    if (items.length == 1) {
-      items[index].clear();
-      setState(() {});
-      persistOrder();
-      return;
-    }
     setState(() {
       items[index].dispose();
       items.removeAt(index);
     });
-    persistOrder();
   }
 
   Future<void> save({bool finalize = false}) async {
+    if (isSaving) return;
     final customer = customerController.text.trim();
-    final validItems = items
-        .where((item) => item.name.text.trim().isNotEmpty && item.quantity > 0 && item.price > 0)
-        .map((item) => OrderItem(item.name.text.trim(), item.quantity, item.price))
-        .toList();
-
     if (customer.isEmpty) {
       _message('Informe o nome do cliente.');
       return;
     }
-    if (validItems.isEmpty) {
-      _message('Adicione pelo menos um produto com quantidade e preço.');
+    if (items.isEmpty) {
+      _message('Adicione pelo menos um produto.');
       return;
     }
 
+    final validItems = <OrderItem>[];
+    for (var index = 0; index < items.length; index++) {
+      final item = items[index];
+      final name = item.name.text.trim();
+      final quantity = parseNumber(item.quantityController.text);
+      final price = parseNumber(item.priceController.text);
+      if (name.isEmpty || quantity == null || quantity <= 0 ||
+          price == null || price <= 0 || !(quantity * price).isFinite) {
+        _message('Revise o produto ${index + 1}: nome, quantidade e preço válidos são obrigatórios.');
+        return;
+      }
+      validItems.add(OrderItem(name, quantity, price));
+    }
+
+    final orderTotal = validItems.fold<double>(0, (sum, item) => sum + item.total);
+    if (!orderTotal.isFinite) {
+      _message('O total da comanda excede o valor permitido.');
+      return;
+    }
+
+    final receivedText = receivedController.text.trim();
+    final received = receivedText.isEmpty ? null : parseNumber(receivedText);
+    if (receivedText.isNotEmpty && received == null) {
+      _message('Informe um valor recebido válido.');
+      return;
+    }
+    if (finalize) {
+      if (!['Dinheiro', 'Pix', 'Cartão'].contains(paymentMethod)) {
+        _message('Selecione a forma de pagamento antes de finalizar.');
+        return;
+      }
+      if (paymentMethod == 'Dinheiro' &&
+          (received == null || !coversTotal(received, orderTotal))) {
+        _message('O valor recebido em dinheiro deve cobrir o total da comanda.');
+        return;
+      }
+    }
+
+    setState(() => isSaving = true);
     final saved = await persistOrder(finalize: finalize);
-    if (!saved || !mounted) return;
+    if (!mounted) return;
+    setState(() => isSaving = false);
+    if (!saved) return;
 
     Navigator.pop(context, BarOrder(
       customer,
@@ -527,11 +587,12 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       createdAt: orderCreatedAt,
       isClosed: finalize || (widget.order?.isClosed ?? false),
       paymentMethod: paymentMethod,
-      amountReceived: number(receivedController.text),
+      amountReceived: received ?? 0,
     ));
   }
 
   Future<void> finalizeOrder() async {
+    if (isSaving) return;
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -551,7 +612,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
         ],
       ),
     );
-    if (confirm == true) save(finalize: true);
+    if (confirm == true && mounted) await save(finalize: true);
   }
 
   void _message(String message) {
@@ -606,7 +667,6 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
             controller: customerController,
             readOnly: widget.readOnly,
             textCapitalization: TextCapitalization.words,
-            onChanged: (_) => persistOrder(),
             decoration: decoration('Nome do cliente', hint: 'Ex.: João'),
           ),
           const SizedBox(height: 28),
@@ -668,7 +728,6 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                             receivedController.clear();
                           }
                         });
-                        persistOrder();
                       },
                       selectedColor: green,
                       labelStyle: TextStyle(
@@ -691,7 +750,6 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
                     decoration: decoration('Valor recebido (R\$)', hint: '200,00'),
                     onChanged: (_) {
                       setState(() {});
-                      persistOrder();
                     },
                   ),
                   const SizedBox(height: 12),
@@ -725,7 +783,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
             SizedBox(
               height: 52,
               child: OutlinedButton.icon(
-                onPressed: finalizeOrder,
+                onPressed: isSaving ? null : finalizeOrder,
                 icon: const Icon(Icons.check_circle_outline),
                 label: const Text('FINALIZAR PEDIDO',
                     style: TextStyle(fontWeight: FontWeight.w800)),
@@ -745,7 +803,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
             SizedBox(
             height: 56,
             child: FilledButton.icon(
-              onPressed: save,
+              onPressed: isSaving ? null : save,
               icon: const Icon(Icons.check_rounded),
               label: const Text('SALVAR COMANDA',
                   style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: .7)),
@@ -758,7 +816,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           ),
           const SizedBox(height: 12),
           TextButton(
-            onPressed: () => Navigator.pop(context),
+            onPressed: isSaving ? null : () => Navigator.pop(context),
             child: Text(widget.readOnly ? 'Voltar' : 'Cancelar',
                 style: const TextStyle(color: muted)),
           ),
@@ -772,7 +830,7 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     return Container(
       decoration: BoxDecoration(
         color: panel,
-        border: Border.all(color: muted.withOpacity(.35)),
+        border: Border.all(color: muted.withValues(alpha: .35)),
         borderRadius: BorderRadius.circular(18),
       ),
       child: Column(
@@ -834,6 +892,10 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
 
   Future<void> _editItem(int index, {bool isNew = false}) async {
     final item = items[index];
+    final draft = _ItemFields()
+      ..name.text = item.name.text
+      ..quantityController.text = item.quantityController.text
+      ..priceController.text = item.priceController.text;
     final result = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
@@ -844,41 +906,32 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               TextField(
-                controller: item.name,
+                controller: draft.name,
                 textCapitalization: TextCapitalization.sentences,
                 decoration: decoration('Produto', hint: 'Nome do produto'),
-                onChanged: (_) {
-                  refresh(() {});
-                  persistOrder();
-                },
+                onChanged: (_) => refresh(() {}),
               ),
               const SizedBox(height: 12),
               TextField(
-                controller: item.quantityController,
+                controller: draft.quantityController,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]'))],
                 decoration: decoration('Quantidade', hint: '1'),
-                onChanged: (_) {
-                  refresh(() {});
-                  persistOrder();
-                },
+                onChanged: (_) => refresh(() {}),
               ),
               const SizedBox(height: 12),
               TextField(
-                controller: item.priceController,
+                controller: draft.priceController,
                 keyboardType: const TextInputType.numberWithOptions(decimal: true),
                 inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]'))],
                 decoration: decoration('Preço unitário', hint: '0,00'),
-                onChanged: (_) {
-                  refresh(() {});
-                  persistOrder();
-                },
+                onChanged: (_) => refresh(() {}),
               ),
               const SizedBox(height: 12),
               Align(
                 alignment: Alignment.centerRight,
                 child: Text(
-                  'Subtotal: ${money(item.total)}',
+                  'Subtotal: ${money(draft.total)}',
                   style: const TextStyle(color: green, fontWeight: FontWeight.w800),
                 ),
               ),
@@ -902,13 +955,19 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       ),
     );
 
-    if (result != true) {
-      if (result == false || isNew) {
-        removeItem(index);
-      }
+    if (!mounted) {
+      draft.dispose();
       return;
     }
-    setState(() {});
+    if (result == true) {
+      item.name.text = draft.name.text;
+      item.quantityController.text = draft.quantityController.text;
+      item.priceController.text = draft.priceController.text;
+      setState(() {});
+    } else if (result == false || isNew) {
+      removeItem(index);
+    }
+    draft.dispose();
   }
 
 }
