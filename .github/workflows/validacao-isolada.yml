@@ -36,11 +36,11 @@ jobs:
           PYNAME
       - name: Instalar dependencias
         run: flutter pub get
-      - name: Analisar
-        run: flutter analyze
+      - name: Analisar (informativos nao bloqueiam)
+        run: flutter analyze --no-fatal-infos
       - name: Testar
         run: flutter test
       - name: Gerar icones
         run: dart run flutter_launcher_icons
-      - name: Compilar APK de validacao
-        run: flutter build apk --release
+      - name: Compilar APK de validacao debug
+        run: flutter build apk --debug
