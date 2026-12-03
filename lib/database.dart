@@ -11,7 +11,7 @@ class BarDatabase {
     final root = await getDatabasesPath();
     _db = await openDatabase(
       p.join(root, 'souzas_bar.db'),
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE orders (
@@ -21,7 +21,8 @@ class BarDatabase {
             updated_at TEXT NOT NULL,
             is_closed INTEGER NOT NULL DEFAULT 0,
             payment_method TEXT NOT NULL DEFAULT '',
-            amount_received REAL NOT NULL DEFAULT 0
+            amount_received REAL NOT NULL DEFAULT 0,
+            is_deleted INTEGER NOT NULL DEFAULT 0
           )
         ''');
         await db.execute('''
@@ -52,6 +53,11 @@ class BarDatabase {
             'ALTER TABLE orders ADD COLUMN amount_received REAL NOT NULL DEFAULT 0'
           );
         }
+        if (oldVersion < 3) {
+          await db.execute(
+            'ALTER TABLE orders ADD COLUMN is_deleted INTEGER NOT NULL DEFAULT 0'
+          );
+        }
       },
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
@@ -77,7 +83,8 @@ class BarDatabase {
     final db = await database;
     await db.transaction((txn) async {
       final changed = await txn.update(
-        'orders', order, where: 'id = ?', whereArgs: [id],
+        'orders', order,
+        where: 'id = ? AND is_deleted = 0', whereArgs: [id],
       );
       if (changed == 0) {
         throw StateError('Comanda $id não encontrada no banco de dados.');
@@ -91,7 +98,8 @@ class BarDatabase {
 
   Future<List<Map<String, Object?>>> loadOrders() async {
     final db = await database;
-    final orders = await db.query('orders', orderBy: 'created_at DESC');
+    final orders = await db.query('orders',
+        where: 'is_deleted = 0', orderBy: 'created_at DESC');
     final result = <Map<String, Object?>>[];
     for (final order in orders) {
       final items = await db.query('order_items',
@@ -103,7 +111,12 @@ class BarDatabase {
 
   Future<void> deleteOrder(int id) async {
     final db = await database;
-    await db.delete('orders', where: 'id = ?', whereArgs: [id]);
+    await db.transaction((txn) async {
+      await txn.update(
+        'orders', {'is_deleted': 1},
+        where: 'id = ? AND is_deleted = 0', whereArgs: [id],
+      );
+    });
   }
 
   Future<void> saveSetting(String key, String value) async {
