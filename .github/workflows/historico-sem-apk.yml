@@ -1,0 +1,38 @@
+name: Validar Histórico sem gerar APK
+
+on:
+  push:
+    branches: [toqi-historico-sem-apk]
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Montar o arquivo para validação
+        run: |
+          cat .github/historico-validacao/parte-*.txt > lib/main.dart
+          printf '%s  %s\n' c192fb05b2e4669b6e5ed3b39972fd3e00fe8dbf35ed73407cc60f3b99345ac0 lib/main.dart | sha256sum -c -
+      - name: Preparar Flutter
+        uses: subosito/flutter-action@395322a6cded4e9ed503aebd4cc1965625f8e59a
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+      - name: Preparar dependências
+        run: flutter pub get
+      - name: Analisar
+        run: flutter analyze --no-fatal-infos
+      - name: Testar em São Paulo
+        env:
+          TZ: America/Sao_Paulo
+        run: flutter test
+      - name: Testar em UTC
+        env:
+          TZ: UTC
+        run: flutter test
