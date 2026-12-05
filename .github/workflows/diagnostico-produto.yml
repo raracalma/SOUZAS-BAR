@@ -35,6 +35,12 @@ jobs:
         env:
           TZ: America/Sao_Paulo
         run: flutter test test/produto_investigacao_test.dart --reporter expanded
+      - name: Investigar cancelamento com rolagem
+        id: cancelar_com
+        continue-on-error: true
+        env:
+          TZ: America/Sao_Paulo
+        run: flutter test test/produto_cancelamento_test.dart --reporter expanded
       - name: Comparar janela sem a alteração preliminar
         id: sem_scroll
         continue-on-error: true
@@ -43,11 +49,19 @@ jobs:
         run: |
           python3 -c "from pathlib import Path; p=Path('lib/main.dart'); s=p.read_text(); needle='          scrollable: true,\\n'; assert s.count(needle)==1; p.write_text(s.replace(needle, '', 1))"
           flutter test test/produto_investigacao_test.dart --reporter expanded
+      - name: Investigar cancelamento sem rolagem
+        id: cancelar_sem
+        continue-on-error: true
+        env:
+          TZ: America/Sao_Paulo
+        run: flutter test test/produto_cancelamento_test.dart --reporter expanded
       - name: Resultado dos diagnósticos
         env:
           FUNDO: ${{ steps.fundo.outcome }}
           COM: ${{ steps.com_scroll.outcome }}
           SEM: ${{ steps.sem_scroll.outcome }}
+          CANCELAR_COM: ${{ steps.cancelar_com.outcome }}
+          CANCELAR_SEM: ${{ steps.cancelar_sem.outcome }}
         run: |
-          echo "Fundo=$FUNDO; janela com scroll=$COM; janela sem scroll=$SEM"
-          test "$FUNDO" = success && test "$COM" = success && test "$SEM" = success
+          echo "Fundo=$FUNDO; janela com scroll=$COM; janela sem scroll=$SEM; cancelar com=$CANCELAR_COM; cancelar sem=$CANCELAR_SEM"
+          test "$FUNDO" = success && test "$COM" = success && test "$SEM" = success && test "$CANCELAR_COM" = success && test "$CANCELAR_SEM" = success
