@@ -12,7 +12,7 @@ void main() {
     final originalHandler = FlutterError.onError;
     var etapa = 'início';
     FlutterError.onError = (details) {
-      debugPrintSynchronously('DIAGNÓSTICO ETAPA: $etapa');
+      debugPrint('DIAGNÓSTICO ETAPA: $etapa');
       FlutterError.dumpErrorToConsole(details, forceReport: true);
       originalHandler?.call(details);
     };
@@ -28,13 +28,13 @@ void main() {
     ));
     await tester.pumpAndSettle();
     final erroInicial = tester.takeException();
-    debugPrintSynchronously('DIAGNÓSTICO ERRO INICIAL: $erroInicial');
+    debugPrint('DIAGNÓSTICO ERRO INICIAL: $erroInicial');
 
     etapa = 'abrindo diálogo de produto';
     await tester.tap(find.text('Adicionar'));
     await tester.pumpAndSettle();
     final erroDialogo = tester.takeException();
-    debugPrintSynchronously('DIAGNÓSTICO ERRO DIÁLOGO: $erroDialogo');
+    debugPrint('DIAGNÓSTICO ERRO DIÁLOGO: $erroDialogo');
     expect(find.text('Adicionar produto'), findsOneWidget);
     expect(erroInicial, isNull, reason: 'overflow na tela antes do diálogo');
     expect(erroDialogo, isNull, reason: 'overflow ao abrir o diálogo');
