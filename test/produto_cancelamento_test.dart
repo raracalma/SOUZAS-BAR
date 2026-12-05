@@ -47,6 +47,7 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
       debugPrint('ERROS FINAL campo=$campo: $errors');
+      FlutterError.onError = previous;
       expect(background.every((e) => e.contains('RenderFlex overflowed') && e.contains('on the right')), isTrue, reason: 'erro inesperado de fundo');
       expect(closed, isTrue, reason: 'a janela deve fechar');
       expect(errors, isEmpty, reason: 'erros ao abrir, focar ou cancelar');

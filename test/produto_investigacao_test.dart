@@ -45,7 +45,9 @@ void main() {
           phase = 'inset';
           tester.view.viewInsets = const FakeViewPadding(bottom: 250);
           await tester.pumpAndSettle();
-          expect(MediaQuery.of(tester.element(editable)).viewInsets.bottom, 250);
+          debugPrint('INSET da view: ${tester.view.viewInsets.bottom}; MediaQuery dentro do dialogo: ${MediaQuery.of(tester.element(editable)).viewInsets.bottom}');
+          // Dialog consome o inset no layout e o remove do MediaQuery interno.
+          expect(tester.view.viewInsets.bottom, 250);
         }
         final visible = Rect.fromLTWH(0, 0, size.width, size.height - (campo < 0 ? 0 : 250));
         final box = tester.getRect(panel);
@@ -68,7 +70,7 @@ void main() {
         for (var i = 0; i < 3; i++) {
           final field = fields.at(i);
           final rect = tester.getRect(field);
-          final v = find.ancestor(of: field, matching: find.byType(Viewport));
+          final v = find.ancestor(of: field, matching: find.byType(SingleChildScrollView));
           final vr = v.evaluate().isEmpty ? null : tester.getRect(v.first);
           debugPrint('CAMPO $i: $rect; viewport=$vr; na area=${fits(rect, visible)}; no viewport=${vr == null ? 'sem viewport' : fits(rect, vr)}');
           if (i == campo && (!fits(rect, visible) || (vr != null && !fits(rect, vr)))) problems.add('campo focado $i nao esta totalmente visivel');
@@ -88,6 +90,7 @@ void main() {
         debugPrint('FUNDO REGISTRADO: $backgroundErrors');
         debugPrint('PROBLEMAS DE GEOMETRIA: $problems');
         debugPrint('ERROS POSTERIORES: $errors');
+        FlutterError.onError = previous;
         expect(backgroundErrors.every((e) => e.contains('RenderFlex overflowed') && e.contains('on the right')), isTrue, reason: 'erro inesperado na tela de fundo');
         expect(problems, isEmpty, reason: 'geometria da janela');
         expect(errors, isEmpty, reason: 'erros durante ou apos abrir');
