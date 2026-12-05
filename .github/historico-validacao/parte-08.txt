@@ -1,0 +1,182 @@
+ign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.w800))),
+              ],
+            ),
+          ),
+          ...List.generate(items.length, (index) {
+            final item = items[index];
+            return InkWell(
+              onTap: widget.readOnly ? null : () => _editItem(index),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 19),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 5,
+                      child: Text(
+                        item.name.text.isEmpty ? 'Novo produto' : item.name.text,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 15),
+                      ),
+                    ),
+                    Expanded(
+                      flex: 1,
+                      child: Text(
+                        item.quantityController.text,
+                        textAlign: TextAlign.center,
+                      ),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: Text(
+                        money(item.total),
+                        textAlign: TextAlign.right,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _editItem(int index, {bool isNew = false}) async {
+    final item = items[index];
+    final draft = _ItemFields()
+      ..name.text = item.name.text
+      ..quantityController.text = item.quantityController.text
+      ..priceController.text = item.priceController.text;
+    final result = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          backgroundColor: panel,
+          title: Text(isNew ? 'Adicionar produto' : 'Editar produto'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: draft.name,
+                textCapitalization: TextCapitalization.sentences,
+                decoration: decoration('Produto', hint: 'Nome do produto'),
+                onChanged: (_) => refresh(() {}),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: draft.quantityController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]'))],
+                decoration: decoration('Quantidade', hint: '1'),
+                onChanged: (_) => refresh(() {}),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: draft.priceController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                inputFormatters: [FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]'))],
+                decoration: decoration('Preço unitário', hint: '0,00'),
+                onChanged: (_) => refresh(() {}),
+              ),
+              const SizedBox(height: 12),
+              Align(
+                alignment: Alignment.centerRight,
+                child: Text(
+                  'Subtotal: ${money(draft.total)}',
+                  style: const TextStyle(color: green, fontWeight: FontWeight.w800),
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Remover', style: TextStyle(color: Colors.redAccent)),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Salvar'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (!mounted) {
+      draft.dispose();
+      return;
+    }
+    if (result == true) {
+      item.name.text = draft.name.text;
+      item.quantityController.text = draft.quantityController.text;
+      item.priceController.text = draft.priceController.text;
+      setState(() {});
+    } else if (result == false || isNew) {
+      removeItem(index);
+    }
+    draft.dispose();
+  }
+
+}
+
+class _ItemFields {
+  _ItemFields();
+  _ItemFields.fromItem(OrderItem item) {
+    name.text = item.name;
+    quantityController.text = item.quantity.toString();
+    priceController.text = item.price.toString();
+  }
+  final name = TextEditingController();
+  final quantityController = TextEditingController(text: '1');
+  final priceController = TextEditingController();
+
+  double get quantity => number(quantityController.text);
+  double get price => number(priceController.text);
+  double get total => quantity * price;
+
+  void clear() {
+    name.clear();
+    quantityController.text = '1';
+    priceController.clear();
+  }
+
+  void dispose() {
+    name.dispose();
+    quantityController.dispose();
+    priceController.dispose();
+  }
+}
+
+class _NavItem extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback? onTap;
+
+  const _NavItem({
+    required this.icon,
+    required this.label,
+    this.active = false,
+    this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = active ? green : muted;
+    return Semantics(
+      button: onTap != null,
+      label: label,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          child: Column(
+            children: [
+              Icon(icon, color: 
