@@ -1,0 +1,140 @@
+,
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('FORMA DE PAGAMENTO',
+                  style: TextStyle(color: muted, fontSize: 11,
+                    fontWeight: FontWeight.w800, letterSpacing: 1.2)),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  children: ['Dinheiro', 'Pix', 'Cartão'].map((method) {
+                    return ChoiceChip(
+                      label: Text(method),
+                      selected: paymentMethod == method,
+                      onSelected: widget.readOnly ? null : (selected) {
+                        setState(() {
+                          paymentMethod = selected ? method : '';
+                          if (paymentMethod != 'Dinheiro') {
+                            receivedController.clear();
+                          }
+                        });
+                      },
+                      selectedColor: green,
+                      labelStyle: TextStyle(
+                        color: paymentMethod == method
+                            ? const Color(0xFF17200F) : Colors.white,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    );
+                  }).toList(),
+                ),
+                if (paymentMethod == 'Dinheiro') ...[
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: receivedController,
+                    readOnly: widget.readOnly,
+                    keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                    inputFormatters: [
+                      FilteringTextInputFormatter.allow(RegExp(r'[0-9,.]')),
+                    ],
+                    decoration: decoration('Valor recebido (R\$)', hint: '200,00'),
+                    onChanged: (_) {
+                      setState(() {});
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  Builder(builder: (context) {
+                    final received = number(receivedController.text);
+                    final difference = received - total;
+                    final hasValue = receivedController.text.trim().isNotEmpty;
+                    return Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          difference >= 0 ? 'TROCO' : 'FALTA',
+                          style: const TextStyle(
+                            color: muted, fontWeight: FontWeight.w800),
+                        ),
+                        Text(
+                          hasValue ? money(difference.abs()) : money(0),
+                          style: TextStyle(
+                            color: difference >= 0 ? green : const Color(0xFFFFD45A),
+                            fontSize: 22, fontWeight: FontWeight.w900),
+                        ),
+                      ],
+                    );
+                  }),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          if (!widget.readOnly && widget.order?.isClosed != true)
+            SizedBox(
+              height: 52,
+              child: OutlinedButton.icon(
+                onPressed: isSaving ? null : finalizeOrder,
+                icon: const Icon(Icons.check_circle_outline),
+                label: const Text('FINALIZAR PEDIDO',
+                    style: TextStyle(fontWeight: FontWeight.w800)),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFFF5C5C),
+                  side: const BorderSide(color: Color(0xFFFF5C5C)),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+                ),
+              ),
+            )
+          else if (widget.readOnly)
+            const Text('PEDIDO FINALIZADO',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Color(0xFFFF5C5C), fontWeight: FontWeight.w800)),
+          const SizedBox(height: 16),
+          if (!widget.readOnly)
+            SizedBox(
+            height: 56,
+            child: FilledButton.icon(
+              onPressed: isSaving ? null : save,
+              icon: const Icon(Icons.check_rounded),
+              label: const Text('SALVAR COMANDA',
+                  style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: .7)),
+              style: FilledButton.styleFrom(
+                backgroundColor: green,
+                foregroundColor: const Color(0xFF17200F),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          TextButton(
+            onPressed: isSaving ? null : () => Navigator.pop(context),
+            child: Text(widget.readOnly ? 'Voltar' : 'Cancelar',
+                style: const TextStyle(color: muted)),
+          ),
+        ],
+      ),
+    );
+  }
+
+
+  Widget _productTable() {
+    return Container(
+      decoration: BoxDecoration(
+        color: panel,
+        border: Border.all(color: muted.withValues(alpha: .35)),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        children: [
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 17),
+            decoration: const BoxDecoration(
+              color: Color(0xFF252820),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(17)),
+            ),
+            child: const Row(
+              children: [
+                Expanded(flex: 5, child: Text('Produto', style: TextStyle(fontWeight: FontWeight.w800))),
+                Expanded(flex: 1, child: Text('Qtd.', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.w800))),
+                Expanded(flex: 2, child: Text('Valor', textAl
