@@ -1,0 +1,57 @@
+name: APK debug do Historico (validacao isolada)
+
+on:
+  push:
+    branches: [toqi-historico-sem-apk]
+    paths: [.github/workflows/historico-apk-debug.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Montar codigo validado
+        run: |
+          cat .github/historico-validacao/parte-*.txt > lib/main.dart
+          printf '%s  %s\n' c192fb05b2e4669b6e5ed3b39972fd3e00fe8dbf35ed73407cc60f3b99345ac0 lib/main.dart | sha256sum -c -
+      - uses: subosito/flutter-action@395322a6cded4e9ed503aebd4cc1965625f8e59a # v2.20.0
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+      - name: Gerar estrutura Android
+        run: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android --project-name souzas_bar --org com.souzasbar --no-pub /tmp/souzas_bar_scaffold
+            cp -R /tmp/souzas_bar_scaffold/android ./android
+          fi
+      - name: Configurar nome e icone
+        run: |
+          python3 - <<'PYNAME'
+          from pathlib import Path
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          s = s.replace('android:label="souzas_bar"', 'android:label="Comanda Souza\'s"')
+          s = s.replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@mipmap/launcher_icon"')
+          p.write_text(s)
+          PYNAME
+      - name: Instalar dependencias
+        run: flutter pub get
+      - name: Analisar (informativos nao bloqueiam)
+        run: flutter analyze --no-fatal-infos
+      - name: Testar
+        run: flutter test
+      - name: Gerar icones
+        run: dart run flutter_launcher_icons
+      - name: Compilar APK de validacao debug
+        run: flutter build apk --debug
+      - name: Disponibilizar APK de teste
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: souzas-bar-historico-validacao-debug
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
