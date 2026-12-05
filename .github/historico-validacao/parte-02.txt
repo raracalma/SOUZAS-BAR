@@ -1,0 +1,167 @@
+
+    return orders
+        .where((order) => order.isClosed && _sameCalendarDay(order.createdAt, today))
+        .fold(0, (sum, order) => sum + order.total);
+  }
+
+  Future<void> newOrder() async {
+    await Navigator.push<BarOrder>(
+      context,
+      MaterialPageRoute(builder: (_) => const NewOrderScreen()),
+    );
+
+    await loadSavedOrders();
+  }
+
+  Future<void> openHistory() async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => const HistoryScreen()),
+    );
+    await loadSavedOrders();
+  }
+
+  Future<void> confirmDeleteOrder(BarOrder order) async {
+    if (order.id == null) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: panel,
+        title: const Text('Excluir comanda?'),
+        content: Text(
+          'Deseja remover da lista a comanda de ${order.customer.isEmpty ? 'cliente sem nome' : order.customer}? Os dados permanecem no banco, mas o aplicativo não oferece uma opção para restaurá-los.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('CANCELAR'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFFF5C5C),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('REMOVER DA LISTA'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+
+    try {
+      await BarDatabase.instance.deleteOrder(order.id!);
+      await loadSavedOrders();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Comanda removida da lista.')),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao excluir comanda: $e')),
+      );
+    }
+  }
+
+  Future<void> editOrder(int index) async {
+    await Navigator.push<BarOrder>(context,
+      MaterialPageRoute(builder: (_) => NewOrderScreen(
+        order: orders[index],
+        readOnly: orders[index].isClosed,
+      )));
+    await loadSavedOrders();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final date = DateTime.now();
+    const weekdays = [
+      'SEGUNDA-FEIRA', 'TERÇA-FEIRA', 'QUARTA-FEIRA',
+      'QUINTA-FEIRA', 'SEXTA-FEIRA', 'SÁBADO', 'DOMINGO'
+    ];
+    const months = [
+      'JANEIRO', 'FEVEREIRO', 'MARÇO', 'ABRIL', 'MAIO', 'JUNHO',
+      'JULHO', 'AGOSTO', 'SETEMBRO', 'OUTUBRO', 'NOVEMBRO', 'DEZEMBRO'
+    ];
+
+    return Scaffold(
+      body: SafeArea(
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(22, 18, 22, 30),
+          children: [
+            Row(
+              children: [
+                Container(
+                  width: 46,
+                  height: 46,
+                  decoration: BoxDecoration(
+                    color: green.withValues(alpha: .13),
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                  child: Image.asset(
+                    'assets/images/souzas_bar_logo.png',
+                    width: 42,
+                    height: 42,
+                    fit: BoxFit.contain,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text("SOUZA'S BAR",
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w900, letterSpacing: 1.1)),
+                      SizedBox(height: 3),
+                      Text("PAINEL DE COMANDAS",
+                          style: TextStyle(color: muted, fontSize: 10, letterSpacing: 1.5)),
+                    ],
+                  ),
+                ),
+                const Icon(Icons.notifications_none_rounded, color: muted),
+              ],
+            ),
+            const SizedBox(height: 30),
+            Text(
+              '${weekdays[date.weekday - 1]}, ${date.day} DE ${months[date.month - 1]}',
+              style: const TextStyle(color: muted, fontSize: 11, letterSpacing: 1.2),
+            ),
+            const SizedBox(height: 7),
+            const Text('Movimento de hoje',
+                style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 20),
+            Container(
+              padding: const EdgeInsets.all(21),
+              decoration: BoxDecoration(
+                color: panel,
+                borderRadius: BorderRadius.circular(24),
+                border: Border.all(color: Colors.white.withValues(alpha: .05)),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('TOTAL EM VENDAS',
+                      style: TextStyle(color: muted, fontSize: 11, letterSpacing: 1.3)),
+                  const SizedBox(height: 8),
+                  Text(money(closedTodayTotal),
+                      style: const TextStyle(fontSize: 34, fontWeight: FontWeight.w800)),
+                  const SizedBox(height: 5),
+                  const Text(
+                    'Comandas criadas hoje e já fechadas (sem data de fechamento)',
+                    style: TextStyle(color: muted, fontSize: 10),
+                  ),
+                  const SizedBox(height: 19),
+                  Row(
+                    children: [
+                      _metric('TODAS AS COMANDAS', '${orders.length}'),
+                      const SizedBox(width: 28),
+                      _metric('COMANDAS ABERTAS', '${orders.where((order) => !order.isClosed).length}'),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBo
