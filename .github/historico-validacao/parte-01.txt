@@ -1,0 +1,194 @@
+import 'database.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+const green = Color(0xFFB7F36B);
+const muted = Color(0xFF929A94);
+const panel = Color(0xFF1B201D);
+
+void main() => runApp(const SouzasBarApp());
+
+String money(double value) => 'R\$ ${value.toStringAsFixed(2).replaceAll('.', ',')}';
+
+List<BarOrder> completedOrders(Iterable<BarOrder> orders) =>
+    orders.where((order) => order.isClosed).toList(growable: false);
+
+String formatOpeningDate(DateTime createdAt) {
+  final date = createdAt.toLocal();
+  return '${date.day.toString().padLeft(2, '0')}/'
+      '${date.month.toString().padLeft(2, '0')}/${date.year} '
+      '${date.hour.toString().padLeft(2, '0')}:'
+      '${date.minute.toString().padLeft(2, '0')}';
+}
+
+enum HistoryPeriod { today, last7Days, last30Days, all }
+
+class HistoryDateRange {
+  final DateTime? startInclusive;
+  final DateTime? endExclusive;
+
+  const HistoryDateRange({this.startInclusive, this.endExclusive});
+
+  bool contains(DateTime dateTime) {
+    final local = dateTime.toLocal();
+    return (startInclusive == null || !local.isBefore(startInclusive!)) &&
+        (endExclusive == null || local.isBefore(endExclusive!));
+  }
+}
+
+HistoryDateRange historyDateRange(HistoryPeriod period, {DateTime? now}) {
+  final localNow = (now ?? DateTime.now()).toLocal();
+  final today = DateTime(localNow.year, localNow.month, localNow.day);
+  final end = DateTime(today.year, today.month, today.day + 1);
+  final start = switch (period) {
+    HistoryPeriod.today => today,
+    HistoryPeriod.last7Days => DateTime(today.year, today.month, today.day - 6),
+    HistoryPeriod.last30Days => DateTime(today.year, today.month, today.day - 29),
+    HistoryPeriod.all => null,
+  };
+  return HistoryDateRange(startInclusive: start, endExclusive: period == HistoryPeriod.all ? null : end);
+}
+
+List<BarOrder> filterCompletedOrdersForPeriod(
+    Iterable<BarOrder> orders, HistoryPeriod period, {DateTime? now}) {
+  final range = historyDateRange(period, now: now);
+  return completedOrders(orders.where((order) => range.contains(order.createdAt)));
+}
+
+String historyPeriodLabel(HistoryPeriod period) => switch (period) {
+  HistoryPeriod.today => 'Hoje',
+  HistoryPeriod.last7Days => '7 dias',
+  HistoryPeriod.last30Days => '30 dias',
+  HistoryPeriod.all => 'Todas',
+};
+
+double? parseNumber(String value) {
+  final parsed = double.tryParse(value.trim().replaceAll(',', '.'));
+  return parsed != null && parsed.isFinite ? parsed : null;
+}
+
+double number(String value) => parseNumber(value) ?? 0;
+
+// Cash validation must use the same cent precision shown to the operator;
+// raw doubles can make e.g. 3 × R$ 0,10 slightly exceed R$ 0,30.
+bool coversTotal(double received, double total) =>
+    double.parse(received.toStringAsFixed(2)) >=
+    double.parse(total.toStringAsFixed(2));
+
+bool _sameCalendarDay(DateTime first, DateTime second) {
+  final localFirst = first.toLocal();
+  final localSecond = second.toLocal();
+  return localFirst.year == localSecond.year &&
+      localFirst.month == localSecond.month &&
+      localFirst.day == localSecond.day;
+}
+
+class OrderItem {
+  String name;
+  double quantity;
+  double price;
+
+  OrderItem(this.name, this.quantity, this.price);
+
+  double get total => quantity * price;
+}
+
+class BarOrder {
+  final int? id;
+  final String customer;
+  final List<OrderItem> items;
+  final DateTime createdAt;
+  final bool isClosed;
+  final String paymentMethod;
+  final double amountReceived;
+
+  BarOrder(this.customer, this.items, {
+    this.id,
+    DateTime? createdAt,
+    this.isClosed = false,
+    this.paymentMethod = '',
+    this.amountReceived = 0,
+  }) : createdAt = createdAt ?? DateTime.now();
+
+  double get total => items.fold(0, (sum, item) => sum + item.total);
+
+  factory BarOrder.fromMap(Map<String, Object?> row) {
+    final savedItems = row['items'] as List<Map<String, Object?>>;
+    return BarOrder(
+      row['customer'] as String,
+      savedItems.map((item) => OrderItem(
+        item['name'] as String,
+        (item['quantity'] as num).toDouble(),
+        (item['price'] as num).toDouble(),
+      )).toList(),
+      id: row['id'] as int,
+      createdAt: DateTime.parse(row['created_at'] as String),
+      isClosed: (row['is_closed'] as int) == 1,
+      paymentMethod: row['payment_method'] as String? ?? '',
+      amountReceived: (row['amount_received'] as num?)?.toDouble() ?? 0,
+    );
+  }
+}
+
+class SouzasBarApp extends StatelessWidget {
+  const SouzasBarApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      title: "Souza's Bar",
+      theme: ThemeData(
+        brightness: Brightness.dark,
+        scaffoldBackgroundColor: const Color(0xFF101211),
+        colorScheme: const ColorScheme.dark(
+          primary: green,
+          surface: panel,
+        ),
+        useMaterial3: true,
+      ),
+      home: const HomeScreen(),
+    );
+  }
+}
+
+class HomeScreen extends StatefulWidget {
+  const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  final List<BarOrder> orders = [];
+  bool loadingOrders = true;
+
+  @override
+  void initState() {
+    super.initState();
+    loadSavedOrders();
+  }
+
+  Future<void> loadSavedOrders() async {
+    try {
+      final rows = await BarDatabase.instance.loadOrders();
+      final loaded = rows.map((row) => BarOrder.fromMap(row)).toList();
+      if (!mounted) return;
+      setState(() {
+        orders
+          ..clear()
+          ..addAll(loaded);
+        loadingOrders = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => loadingOrders = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Erro ao carregar comandas: $e')),
+      );
+    }
+  }
+
+  // Não existe timestamp de fechamento; usa created_at como proxy, em data local.
+  double get closedTodayTotal {
+    final today = DateTime.now();
