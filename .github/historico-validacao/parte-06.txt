@@ -1,0 +1,163 @@
+ntroller.text.trim();
+    final received = receivedText.isEmpty ? null : parseNumber(receivedText);
+    if (receivedText.isNotEmpty && received == null) {
+      _message('Informe um valor recebido válido.');
+      return;
+    }
+    if (finalize) {
+      if (!['Dinheiro', 'Pix', 'Cartão'].contains(paymentMethod)) {
+        _message('Selecione a forma de pagamento antes de finalizar.');
+        return;
+      }
+      if (paymentMethod == 'Dinheiro' &&
+          (received == null || !coversTotal(received, orderTotal))) {
+        _message('O valor recebido em dinheiro deve cobrir o total da comanda.');
+        return;
+      }
+    }
+
+    setState(() => isSaving = true);
+    final saved = await persistOrder(finalize: finalize);
+    if (!mounted) return;
+    setState(() => isSaving = false);
+    if (!saved) return;
+
+    Navigator.pop(context, BarOrder(
+      customer,
+      validItems,
+      id: databaseOrderId ?? widget.order?.id,
+      createdAt: orderCreatedAt,
+      isClosed: finalize || (widget.order?.isClosed ?? false),
+      paymentMethod: paymentMethod,
+      amountReceived: received ?? 0,
+    ));
+  }
+
+  Future<void> finalizeOrder() async {
+    if (isSaving) return;
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: panel,
+        title: const Text('Tem certeza?'),
+        content: const Text('Deseja realmente finalizar esta comanda?'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('CANCELAR'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: green, foregroundColor: const Color(0xFF17200F)),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('SIM'),
+          ),
+        ],
+      ),
+    );
+    if (confirm == true && mounted) await save(finalize: true);
+  }
+
+  void _message(String message) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  InputDecoration decoration(String label, {String? hint}) => InputDecoration(
+    labelText: label,
+    hintText: hint,
+    filled: true,
+    fillColor: const Color(0xFF202622),
+    border: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide.none),
+    focusedBorder: OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: const BorderSide(color: green),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final createdAt = widget.order?.createdAt ?? DateTime.now();
+    const weekdays = [
+      'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo'
+    ];
+    final orderDate = '${weekdays[createdAt.weekday - 1]}, '
+        '${createdAt.day.toString().padLeft(2, '0')}/'
+        '${createdAt.month.toString().padLeft(2, '0')}/${createdAt.year}';
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.readOnly ? 'Comanda finalizada' :
+          widget.order == null ? 'Nova comanda' : 'Editar comanda',
+          style: const TextStyle(fontWeight: FontWeight.w800),
+        ),
+        backgroundColor: const Color(0xFF101211),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          if (widget.readOnly)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('DADOS DO CLIENTE',
+                    style: TextStyle(color: muted, fontSize: 11, letterSpacing: 1.3)),
+                const SizedBox(height: 4),
+                Text('Abertura: ${formatOpeningDate(createdAt)}',
+                    style: const TextStyle(color: muted, fontSize: 11, letterSpacing: .5)),
+              ],
+            )
+          else
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text('DADOS DO CLIENTE',
+                    style: TextStyle(color: muted, fontSize: 11, letterSpacing: 1.3)),
+                Text(orderDate,
+                    style: const TextStyle(color: muted, fontSize: 11, letterSpacing: .5)),
+              ],
+            ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: customerController,
+            readOnly: widget.readOnly,
+            textCapitalization: TextCapitalization.words,
+            decoration: decoration('Nome do cliente', hint: 'Ex.: João'),
+          ),
+          const SizedBox(height: 28),
+          Row(
+            children: [
+              const Expanded(
+                child: Text('Produtos da comanda',
+                    style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+              ),
+              TextButton.icon(
+                onPressed: widget.readOnly ? null : addItem,
+                icon: const Icon(Icons.add_circle_outline),
+                label: const Text('Adicionar'),
+                style: TextButton.styleFrom(foregroundColor: green),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          _productTable(),
+          const SizedBox(height: 20),
+          Container(
+            padding: const EdgeInsets.symmetric(vertical: 18),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Expanded(
+                  child: Text('TOTAL DA COMANDA',
+                    style: TextStyle(color: muted, fontSize: 16, fontWeight: FontWeight.w800)),
+                ),
+                Text(money(total),
+                  style: const TextStyle(fontSize: 27, fontWeight: FontWeight.w900, color: green)),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: panel,
+              borderRadius: BorderRadius.circular(18)
