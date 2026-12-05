@@ -13,6 +13,13 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
+      final originalHandler = FlutterError.onError;
+      final errosDeFundo = <String>[];
+      FlutterError.onError = (details) {
+        errosDeFundo.add(details.exception.toString());
+        FlutterError.dumpErrorToConsole(details, forceReport: true);
+      };
+      addTearDown(() => FlutterError.onError = originalHandler);
       await tester.pumpWidget(MaterialApp(
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(context).copyWith(
@@ -23,13 +30,13 @@ void main() {
         home: const NewOrderScreen(),
       ));
       await tester.pumpAndSettle();
-      final erroDeFundo = tester.takeException();
-      debugPrint('FUNDO ${config.name}: $erroDeFundo');
-      // Não confundir o overflow já conhecido da tela com a janela. Falhas
-      // diferentes não são ignoradas; o teste de fundo é executado à parte.
-      if (erroDeFundo != null) {
-        expect(erroDeFundo, isA<FlutterError>());
-        expect(erroDeFundo.toString(), contains('A RenderFlex overflowed'));
+      FlutterError.onError = originalHandler;
+      debugPrint('FUNDO ${config.name}: $errosDeFundo');
+      // Registrar cada erro da tela antes do modal, aceitando exclusivamente
+      // overflows horizontais. Quaisquer outros erros interrompem este caso.
+      for (final erro in errosDeFundo) {
+        expect(erro, contains('A RenderFlex overflowed'));
+        expect(erro, contains('on the right'));
       }
       await tester.tap(find.text('Adicionar'));
       await tester.pumpAndSettle();
