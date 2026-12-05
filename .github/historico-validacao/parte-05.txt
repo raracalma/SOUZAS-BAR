@@ -1,0 +1,186 @@
+dius: BorderRadius.circular(20),
+          child: Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: panel,
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const Icon(Icons.receipt_long, color: green, size: 25),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
+                        order.customer.isEmpty ? 'Cliente sem nome' : order.customer,
+                        style: const TextStyle(
+                            fontWeight: FontWeight.w800, fontSize: 16),
+                      ),
+                    ),
+                    Text(money(order.total),
+                        style: const TextStyle(
+                            color: green, fontWeight: FontWeight.w800)),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text('Comanda #${order.id ?? '—'}',
+                    style: const TextStyle(color: muted, fontSize: 12)),
+                const SizedBox(height: 4),
+                Text(
+                    'Pagamento: ${order.paymentMethod.isEmpty ? 'Não informado' : order.paymentMethod}',
+                    style: const TextStyle(color: muted, fontSize: 12)),
+                const SizedBox(height: 4),
+                Text('Abertura: ${formatOpeningDate(order.createdAt)}',
+                    style: const TextStyle(color: muted, fontSize: 12)),
+              ],
+            ),
+          ),
+        ),
+      );
+}
+
+class NewOrderScreen extends StatefulWidget {
+  final BarOrder? order;
+  final bool readOnly;
+  const NewOrderScreen({super.key, this.order, this.readOnly = false});
+
+  @override
+  State<NewOrderScreen> createState() => _NewOrderScreenState();
+}
+
+class _NewOrderScreenState extends State<NewOrderScreen> {
+  final customerController = TextEditingController();
+  final receivedController = TextEditingController();
+  String paymentMethod = '';
+  late final List<_ItemFields> items;
+  int? databaseOrderId;
+  bool isSaving = false;
+  Future<void> _saveQueue = Future<void>.value();
+  late final DateTime orderCreatedAt;
+
+  @override
+  void initState() {
+    super.initState();
+    databaseOrderId = widget.order?.id;
+    orderCreatedAt = widget.order?.createdAt ?? DateTime.now();
+    if (widget.order == null) {
+      items = [];
+    } else {
+      customerController.text = widget.order!.customer;
+      paymentMethod = widget.order!.paymentMethod;
+      if (widget.order!.amountReceived > 0) {
+        receivedController.text = widget.order!.amountReceived.toStringAsFixed(2);
+      }
+      items = widget.order!.items.map((item) => _ItemFields.fromItem(item)).toList();
+    }
+  }
+
+  double get total => items.fold(0, (sum, item) => sum + item.total);
+
+  Future<bool> persistOrder({bool finalize = false}) {
+    if (widget.readOnly) return Future.value(false);
+
+    final now = DateTime.now();
+    final orderData = <String, Object?>{
+      'customer': customerController.text.trim(),
+      'created_at': orderCreatedAt.toIso8601String(),
+      'updated_at': now.toIso8601String(),
+      'is_closed': finalize || widget.order?.isClosed == true ? 1 : 0,
+      'payment_method': paymentMethod,
+      'amount_received': number(receivedController.text),
+    };
+
+    final productData = items.map((item) => <String, Object?>{
+      'name': item.name.text.trim(),
+      'quantity': item.quantity,
+      'price': item.price,
+    }).toList();
+
+    final task = _saveQueue.then((_) async {
+      if (databaseOrderId == null) {
+        databaseOrderId = await BarDatabase.instance.createOrder(
+          orderData,
+          productData,
+        );
+      } else {
+        await BarDatabase.instance.updateOrder(
+          databaseOrderId!,
+          orderData,
+          productData,
+        );
+      }
+    });
+
+    _saveQueue = task.then<void>(
+      (_) {},
+      onError: (Object error) {
+        if (mounted) {
+          _message('Não foi possível gravar a comanda: $error');
+        }
+      },
+    );
+
+    return task.then<bool>(
+      (_) => true,
+      onError: (Object error) => false,
+    );
+  }
+
+  @override
+  void dispose() {
+    customerController.dispose();
+    receivedController.dispose();
+    for (final item in items) {
+      item.dispose();
+    }
+    super.dispose();
+  }
+
+  Future<void> addItem() async {
+    setState(() => items.add(_ItemFields()));
+    await _editItem(items.length - 1, isNew: true);
+  }
+
+  void removeItem(int index) {
+    setState(() {
+      items[index].dispose();
+      items.removeAt(index);
+    });
+  }
+
+  Future<void> save({bool finalize = false}) async {
+    if (isSaving) return;
+    final customer = customerController.text.trim();
+    if (customer.isEmpty) {
+      _message('Informe o nome do cliente.');
+      return;
+    }
+    if (items.isEmpty) {
+      _message('Adicione pelo menos um produto.');
+      return;
+    }
+
+    final validItems = <OrderItem>[];
+    for (var index = 0; index < items.length; index++) {
+      final item = items[index];
+      final name = item.name.text.trim();
+      final quantity = parseNumber(item.quantityController.text);
+      final price = parseNumber(item.priceController.text);
+      if (name.isEmpty || quantity == null || quantity <= 0 ||
+          price == null || price <= 0 || !(quantity * price).isFinite) {
+        _message('Revise o produto ${index + 1}: nome, quantidade e preço válidos são obrigatórios.');
+        return;
+      }
+      validItems.add(OrderItem(name, quantity, price));
+    }
+
+    final orderTotal = validItems.fold<double>(0, (sum, item) => sum + item.total);
+    if (!orderTotal.isFinite) {
+      _message('O total da comanda excede o valor permitido.');
+      return;
+    }
+
+    final receivedText = receivedCo
