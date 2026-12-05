@@ -1,15 +1,42 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+/// Filtra e ordena datas como instantes locais, inclusive ISO com UTC/offset.
+/// Datas inválidas falham explicitamente, sem apagar ou ocultar registros.
+List<Map<String, Object?>> selectHistoryRows(
+  Iterable<Map<String, Object?>> rows, {
+  DateTime? startInclusive,
+  DateTime? endExclusive,
+}) {
+  final entries = rows.map((row) => (
+    row: row,
+    date: DateTime.parse(row['created_at'] as String).toLocal(),
+  )).where((entry) =>
+      (startInclusive == null || !entry.date.isBefore(startInclusive)) &&
+      (endExclusive == null || entry.date.isBefore(endExclusive))).toList();
+  entries.sort((a, b) {
+    final byDate = b.date.compareTo(a.date);
+    return byDate != 0 ? byDate : (b.row['id'] as int).compareTo(a.row['id'] as int);
+  });
+  return entries.map((entry) => entry.row).toList(growable: false);
+}
+
 class BarDatabase {
   BarDatabase._();
   static final BarDatabase instance = BarDatabase._();
   Database? _db;
+  Future<Database>? _opening;
 
-  Future<Database> get database async {
-    if (_db != null) return _db!;
-    final root = await getDatabasesPath();
-    _db = await openDatabase(
+  Future<Database> get database {
+    final current = _db;
+    if (current != null) return Future.value(current);
+    return _opening ??= _openDatabase();
+  }
+
+  Future<Database> _openDatabase() async {
+    try {
+      final root = await getDatabasesPath();
+      _db = await openDatabase(
       p.join(root, 'souzas_bar.db'),
       version: 3,
       onCreate: (db, version) async {
@@ -62,8 +89,13 @@ class BarDatabase {
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
-    );
-    return _db!;
+      );
+      return _db!;
+    } catch (_) {
+      // Uma falha de abertura não impede uma tentativa posterior.
+      _opening = null;
+      rethrow;
+    }
   }
 
   Future<int> createOrder(Map<String, Object?> order,
@@ -100,13 +132,49 @@ class BarDatabase {
     final db = await database;
     final orders = await db.query('orders',
         where: 'is_deleted = 0', orderBy: 'created_at DESC');
-    final result = <Map<String, Object?>>[];
-    for (final order in orders) {
-      final items = await db.query('order_items',
-          where: 'order_id = ?', whereArgs: [order['id']]);
-      result.add({...order, 'items': items});
+    return _attachItems(db, orders);
+  }
+
+  Future<List<Map<String, Object?>>> loadCompletedOrders({
+    DateTime? startInclusive,
+    DateTime? endExclusive,
+  }) async {
+    final db = await database;
+    // Só metadados inicialmente: datas com e sem fuso não são comparáveis
+    // como texto. Os itens são carregados apenas após o filtro.
+    final rows = await db.query('orders',
+        where: 'is_deleted = 0 AND is_closed = 1');
+    final orders = selectHistoryRows(rows,
+        startInclusive: startInclusive, endExclusive: endExclusive);
+    return _attachItems(db, orders);
+  }
+
+  Future<List<Map<String, Object?>>> _attachItems(
+      DatabaseExecutor db, List<Map<String, Object?>> orders) async {
+    if (orders.isEmpty) return const [];
+
+    final itemsByOrder = <int, List<Map<String, Object?>>>{};
+    const chunkSize = 900;
+    for (var offset = 0; offset < orders.length; offset += chunkSize) {
+      final chunk = orders.skip(offset).take(chunkSize).toList();
+      final ids = chunk.map((order) => order['id'] as int).toList();
+      final placeholders = List.filled(ids.length, '?').join(',');
+      final items = await db.query(
+        'order_items',
+        where: 'order_id IN ($placeholders)',
+        whereArgs: ids,
+        orderBy: 'id ASC',
+      );
+      for (final item in items) {
+        final orderId = item['order_id'] as int;
+        (itemsByOrder[orderId] ??= <Map<String, Object?>>[]).add(item);
+      }
     }
-    return result;
+
+    return orders.map((order) => <String, Object?>{
+      ...order,
+      'items': itemsByOrder[order['id'] as int] ?? const <Map<String, Object?>>[],
+    }).toList(growable: false);
   }
 
   Future<void> deleteOrder(int id) async {
