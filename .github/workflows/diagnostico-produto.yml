@@ -1,0 +1,32 @@
+name: Diagnóstico de produto sem APK
+
+on:
+  push:
+    branches: [toqi-diagnostico-produto]
+
+permissions:
+  contents: read
+
+jobs:
+  diagnostico:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Montar código validado
+        run: |
+          cat .github/historico-validacao/parte-*.txt > lib/main.dart
+          printf '%s  %s\n' bff5f3eafc963a97b0526419f30037dc82f222d005f9806ce801cd82314d6852 lib/main.dart | sha256sum -c -
+      - name: Preparar Flutter
+        uses: subosito/flutter-action@395322a6cded4e9ed503aebd4cc1965625f8e59a
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+      - name: Preparar dependências
+        run: flutter pub get
+      - name: Isolar erro antes e depois do diálogo
+        env:
+          TZ: America/Sao_Paulo
+        run: flutter test test/diagnostico_produto_test.dart --reporter expanded
