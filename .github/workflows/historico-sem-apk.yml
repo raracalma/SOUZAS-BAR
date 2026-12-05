@@ -17,7 +17,7 @@ jobs:
       - name: Montar o arquivo para validação
         run: |
           cat .github/historico-validacao/parte-*.txt > lib/main.dart
-          printf '%s  %s\n' c192fb05b2e4669b6e5ed3b39972fd3e00fe8dbf35ed73407cc60f3b99345ac0 lib/main.dart | sha256sum -c -
+          printf '%s  %s\n' bff5f3eafc963a97b0526419f30037dc82f222d005f9806ce801cd82314d6852 lib/main.dart | sha256sum -c -
       - name: Preparar Flutter
         uses: subosito/flutter-action@395322a6cded4e9ed503aebd4cc1965625f8e59a
         with:

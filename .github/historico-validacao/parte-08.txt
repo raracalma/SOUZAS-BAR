@@ -55,6 +55,7 @@ ign: TextAlign.right, style: TextStyle(fontWeight: FontWeight.w800))),
         builder: (context, refresh) => AlertDialog(
           backgroundColor: panel,
           title: Text(isNew ? 'Adicionar produto' : 'Editar produto'),
+          scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -178,5 +179,6 @@ class _NavItem extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
               Icon(icon, color: 
