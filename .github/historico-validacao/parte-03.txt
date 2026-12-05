@@ -1,0 +1,162 @@
+x(height: 25),
+            SizedBox(
+              height: 56,
+              child: FilledButton.icon(
+                onPressed: newOrder,
+                icon: const Icon(Icons.add_rounded),
+                label: const Text('NOVA COMANDA',
+                    style: TextStyle(fontWeight: FontWeight.w800, letterSpacing: .8)),
+                style: FilledButton.styleFrom(
+                  backgroundColor: green,
+                  foregroundColor: const Color(0xFF17200F),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17)),
+                ),
+              ),
+            ),
+            const SizedBox(height: 29),
+            Row(
+              children: [
+                const Expanded(
+                  child: Text('Comandas registradas',
+                      style: TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                ),
+                TextButton.icon(
+                  onPressed: () {},
+                  icon: const Icon(Icons.search, size: 18),
+                  label: const Text('Buscar'),
+                  style: TextButton.styleFrom(foregroundColor: green),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (orders.isEmpty)
+              Container(
+                padding: const EdgeInsets.symmetric(vertical: 30, horizontal: 20),
+                decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(22)),
+                child: const Column(
+                  children: [
+                    Icon(Icons.receipt_long_rounded, color: Color(0xFF68736B), size: 38),
+                    SizedBox(height: 12),
+                    Text('Nenhuma comanda por enquanto',
+                        style: TextStyle(fontWeight: FontWeight.w700)),
+                    SizedBox(height: 6),
+                    Text('As comandas registradas aparecerão aqui.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Color(0xFFFFD45A), fontSize: 12)),
+                  ],
+                ),
+              )
+            else
+              ...List.generate(orders.length, (i) => _orderCard(orders[i], i)),
+          ],
+        ),
+      ),
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              const _NavItem(icon: Icons.receipt_long, label: 'Comandas', active: true),
+              _NavItem(icon: Icons.calendar_month, label: 'Histórico', onTap: openHistory),
+              const _NavItem(icon: Icons.bar_chart_rounded, label: 'Relatórios'),
+              const _NavItem(icon: Icons.settings_outlined, label: 'Ajustes'),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _metric(String label, String value) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 3),
+      Text(label, style: const TextStyle(color: muted, fontSize: 9, letterSpacing: 1)),
+    ],
+  );
+
+  Widget _orderCard(BarOrder order, int index) => InkWell(
+    onTap: () => editOrder(index),
+    borderRadius: BorderRadius.circular(20),
+    child: Container(
+      margin: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(20)),
+      child: Row(
+        children: [
+          const Icon(Icons.receipt_long, color: green, size: 27),
+          const SizedBox(width: 13),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(order.customer, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                Text(
+                  '${order.items.length} itens • ${order.isClosed ? 'FINALIZADO' : 'Em andamento'}',
+                  style: TextStyle(
+                    color: order.isClosed ? const Color(0xFFFF5C5C) : const Color(0xFFFFD45A),
+                    fontSize: 12,
+                    fontWeight: order.isClosed ? FontWeight.w800 : FontWeight.normal,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Text(money(order.total),
+              style: const TextStyle(color: green, fontWeight: FontWeight.w800)),
+          const SizedBox(width: 6),
+          IconButton(
+            tooltip: 'Excluir comanda',
+            onPressed: () => confirmDeleteOrder(order),
+            icon: const Icon(Icons.delete_outline_rounded,
+                color: Color(0xFFFF5C5C), size: 21),
+            visualDensity: VisualDensity.compact,
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+class HistoryScreen extends StatefulWidget {
+  const HistoryScreen({super.key});
+
+  @override
+  State<HistoryScreen> createState() => _HistoryScreenState();
+}
+
+class _HistoryScreenState extends State<HistoryScreen> {
+  List<BarOrder> orders = const [];
+  bool loading = true;
+  String? loadError;
+  HistoryPeriod selectedPeriod = HistoryPeriod.all;
+  int _loadGeneration = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadHistory();
+  }
+
+  Future<void> _loadHistory() async {
+    final generation = ++_loadGeneration;
+    final range = historyDateRange(selectedPeriod);
+    try {
+      final rows = await BarDatabase.instance.loadCompletedOrders(
+        startInclusive: range.startInclusive,
+        endExclusive: range.endExclusive,
+      );
+      final completed = rows.map(BarOrder.fromMap).toList(growable: false);
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+        orders = completed;
+        loading = false;
+        loadError = null;
+      });
+    } catch (error) {
+      if (!mounted || generation != _loadGeneration) return;
+      setState(() {
+       
