@@ -40,7 +40,12 @@ jobs:
         continue-on-error: true
         env:
           TZ: America/Sao_Paulo
-        run: flutter test test/produto_cancelamento_test.dart --reporter expanded
+        run: |
+          status=0
+          for campo in -1 0 1 2; do
+            flutter test test/produto_cancelamento_test.dart --reporter expanded --plain-name "cancelar produto novo campo=$campo" || status=1
+          done
+          exit "$status"
       - name: Comparar janela sem a alteração preliminar
         id: sem_scroll
         continue-on-error: true
@@ -54,7 +59,12 @@ jobs:
         continue-on-error: true
         env:
           TZ: America/Sao_Paulo
-        run: flutter test test/produto_cancelamento_test.dart --reporter expanded
+        run: |
+          status=0
+          for campo in -1 0 1 2; do
+            flutter test test/produto_cancelamento_test.dart --reporter expanded --plain-name "cancelar produto novo campo=$campo" || status=1
+          done
+          exit "$status"
       - name: Resultado dos diagnósticos
         env:
           FUNDO: ${{ steps.fundo.outcome }}

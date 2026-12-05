@@ -74,7 +74,8 @@ void main() {
           final vr = v.evaluate().isEmpty ? null : tester.getRect(v.first);
           debugPrint('CAMPO $i: $rect; viewport=$vr; na area=${fits(rect, visible)}; no viewport=${vr == null ? 'sem viewport' : fits(rect, vr)}');
           if (i == campo && (!fits(rect, visible) || (vr != null && !fits(rect, vr)))) problems.add('campo focado $i nao esta totalmente visivel');
-          if ((vr == null || rect.overlaps(vr)) && buttonRects.any(rect.overlaps)) problems.add('campo $i sobre botao');
+          final visiblePart = vr == null ? rect : rect.intersect(vr);
+          if (!visiblePart.isEmpty && buttonRects.any(visiblePart.overlaps)) problems.add('parte visivel do campo $i sobre botao');
         }
         // Uma rolagem explicita e investigada depois das medidas, nunca antes.
         if (campo >= 0) {
