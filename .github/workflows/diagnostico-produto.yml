@@ -1,12 +1,9 @@
 name: Diagnóstico de produto sem APK
-
 on:
   push:
     branches: [toqi-diagnostico-produto]
-
 permissions:
   contents: read
-
 jobs:
   diagnostico:
     runs-on: ubuntu-latest
@@ -26,7 +23,31 @@ jobs:
           cache: true
       - name: Preparar dependências
         run: flutter pub get
-      - name: Isolar erro antes e depois do diálogo
+      - name: Reexecutar diagnóstico da tela de fundo
+        id: fundo
+        continue-on-error: true
         env:
           TZ: America/Sao_Paulo
         run: flutter test test/diagnostico_produto_test.dart --reporter expanded
+      - name: Medir janela na versão de validação
+        id: com_scroll
+        continue-on-error: true
+        env:
+          TZ: America/Sao_Paulo
+        run: flutter test test/produto_investigacao_test.dart --reporter expanded
+      - name: Comparar janela sem a alteração preliminar
+        id: sem_scroll
+        continue-on-error: true
+        env:
+          TZ: America/Sao_Paulo
+        run: |
+          python3 -c "from pathlib import Path; p=Path('lib/main.dart'); s=p.read_text(); needle='          scrollable: true,\\n'; assert s.count(needle)==1; p.write_text(s.replace(needle, '', 1))"
+          flutter test test/produto_investigacao_test.dart --reporter expanded
+      - name: Resultado dos diagnósticos
+        env:
+          FUNDO: ${{ steps.fundo.outcome }}
+          COM: ${{ steps.com_scroll.outcome }}
+          SEM: ${{ steps.sem_scroll.outcome }}
+        run: |
+          echo "Fundo=$FUNDO; janela com scroll=$COM; janela sem scroll=$SEM"
+          test "$FUNDO" = success && test "$COM" = success && test "$SEM" = success
