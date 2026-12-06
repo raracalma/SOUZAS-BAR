@@ -896,9 +896,10 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
       ..name.text = item.name.text
       ..quantityController.text = item.quantityController.text
       ..priceController.text = item.priceController.text;
-    final result = await showDialog<bool>(
+    final result = await showDialog<_ItemEditResult>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(
+      builder: (dialogContext) => _ItemDraftDialog(
+        draft: draft,
         builder: (context, refresh) => AlertDialog(
           backgroundColor: panel,
           title: Text(isNew ? 'Adicionar produto' : 'Editar produto'),
@@ -939,15 +940,15 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
           ),
           actions: [
             TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
+              onPressed: () => Navigator.pop(dialogContext, _ItemEditResult.remove),
               child: const Text('Remover', style: TextStyle(color: Colors.redAccent)),
             ),
             TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
+              onPressed: () => Navigator.pop(dialogContext, _ItemEditResult.cancel),
               child: const Text('Cancelar'),
             ),
             FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
+              onPressed: () => Navigator.pop(dialogContext, _ItemEditResult.save(draft)),
               child: const Text('Salvar'),
             ),
           ],
@@ -956,18 +957,16 @@ class _NewOrderScreenState extends State<NewOrderScreen> {
     );
 
     if (!mounted) {
-      draft.dispose();
       return;
     }
-    if (result == true) {
-      item.name.text = draft.name.text;
-      item.quantityController.text = draft.quantityController.text;
-      item.priceController.text = draft.priceController.text;
+    if (result != null && result.action == _ItemEditAction.save) {
+      item.name.text = result.name;
+      item.quantityController.text = result.quantity;
+      item.priceController.text = result.price;
       setState(() {});
-    } else if (result == false || isNew) {
+    } else if (result?.action == _ItemEditAction.remove || isNew) {
       removeItem(index);
     }
-    draft.dispose();
   }
 
 }
@@ -998,6 +997,56 @@ class _ItemFields {
     quantityController.dispose();
     priceController.dispose();
   }
+}
+
+
+/// Owns the temporary product controllers for exactly the dialog's lifetime.
+class _ItemDraftDialog extends StatefulWidget {
+  final _ItemFields draft;
+  final Widget Function(BuildContext, void Function(VoidCallback)) builder;
+
+  const _ItemDraftDialog({required this.draft, required this.builder});
+
+  @override
+  State<_ItemDraftDialog> createState() => _ItemDraftDialogState();
+}
+
+class _ItemDraftDialogState extends State<_ItemDraftDialog> {
+  void _refresh(VoidCallback callback) {
+    if (mounted) setState(callback);
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.builder(context, _refresh);
+
+  @override
+  void dispose() {
+    widget.draft.dispose();
+    super.dispose();
+  }
+}
+
+enum _ItemEditAction { save, remove, cancel }
+
+/// Immutable values cross the route boundary before its controllers are disposed.
+class _ItemEditResult {
+  const _ItemEditResult._(this.action,
+      {this.name = '', this.quantity = '', this.price = ''});
+
+  factory _ItemEditResult.save(_ItemFields draft) => _ItemEditResult._(
+        _ItemEditAction.save,
+        name: draft.name.text,
+        quantity: draft.quantityController.text,
+        price: draft.priceController.text,
+      );
+
+  static const remove = _ItemEditResult._(_ItemEditAction.remove);
+  static const cancel = _ItemEditResult._(_ItemEditAction.cancel);
+
+  final _ItemEditAction action;
+  final String name;
+  final String quantity;
+  final String price;
 }
 
 class _NavItem extends StatelessWidget {
