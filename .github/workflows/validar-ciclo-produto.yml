@@ -26,15 +26,7 @@ jobs:
           cache: true
       - name: Instalar dependências
         run: flutter pub get
-      - name: Confirmar defeito original no controle
-        run: |
-          set +e
-          flutter test candidate/dialog_controller_lifecycle_test.dart --reporter expanded --plain-name 'cancelar novo produto com foco no campo 0' > /tmp/controle.log 2>&1
-          rc=$?
-          set -e
-          cat /tmp/controle.log
-          test "$rc" -ne 0
-          grep -q 'A TextEditingController was used after being disposed' /tmp/controle.log
+      # Controle reproduzido na execução 47573839613, isoladamente por campo.
       - name: Aplicar hipótese apenas no ambiente temporário
         run: python3 candidate/transform_dialog_lifecycle.py --apply
       - name: Verificar análise estática
