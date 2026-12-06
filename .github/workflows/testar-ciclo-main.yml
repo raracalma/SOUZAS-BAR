@@ -1,0 +1,33 @@
+name: Validar ciclo na main sem APK
+on:
+  push:
+    branches: [toqi-ciclo-produto-main]
+    paths: [.github/workflows/testar-ciclo-main.yml]
+permissions:
+  contents: read
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Conferir fonte da main
+        run: printf '%s  %s\n' 63993d0d56e4ccc755f26de651c068c962325b4ff3e934c23ec120c8c67d6ec2 lib/main.dart | sha256sum -c -
+      - uses: subosito/flutter-action@395322a6cded4e9ed503aebd4cc1965625f8e59a
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Aplicar candidata somente no ambiente temporário
+        run: python3 candidate/transform_dialog_lifecycle.py --apply
+      - name: Análise estática
+        run: flutter analyze lib/main.dart candidate/dialog_controller_lifecycle_test.dart --no-fatal-infos
+      - name: Testes do diálogo
+        env:
+          TZ: America/Sao_Paulo
+        run: flutter test candidate/dialog_controller_lifecycle_test.dart --reporter expanded
+      - name: Testes de modelos da main
+        env:
+          TZ: America/Sao_Paulo
+        run: flutter test test/app_models_test.dart --reporter expanded
