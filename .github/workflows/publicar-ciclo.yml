@@ -1,0 +1,39 @@
+name: Publicar correcao validada sem APK
+on:
+  push:
+    branches: [toqi-ciclo-produto-main]
+    paths: [.github/workflows/publicar-ciclo.yml]
+permissions:
+  contents: write
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: helper
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: main
+          path: source
+      - name: Publicar somente a correcao validada
+        working-directory: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = cac1bb53c133e62a1fd8812deb3997b80dd58251
+          printf '%s  %s\n' 63993d0d56e4ccc755f26de651c068c962325b4ff3e934c23ec120c8c67d6ec2 lib/main.dart | sha256sum -c -
+          python3 ../helper/candidate/transform_dialog_lifecycle.py --apply
+          printf '%s  %s\n' cfaf4ad132df3b0682d7cd47283bef8fdcebb5e0268648d5b1ab68c4636e5e65 lib/main.dart | sha256sum -c -
+          test "$(git status --porcelain | wc -l)" -eq 1
+          test "$(git status --porcelain)" = ' M lib/main.dart'
+          git diff --check
+          git diff --stat
+          git config user.name 'SOUZAS-BAR'
+          git config user.email 'souzas-bar@users.noreply.github.com'
+          git add lib/main.dart
+          git commit -m 'Corrigir ciclo de vida do dialogo de produto [skip ci]'
+          git push origin HEAD:main
+          git rev-parse HEAD
