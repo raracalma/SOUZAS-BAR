@@ -1,0 +1,49 @@
+name: Validar ciclo do produto sem APK
+on:
+  push:
+    branches: [toqi-diagnostico-produto]
+    paths:
+      - candidate/**
+      - .github/workflows/validar-ciclo-produto.yml
+permissions:
+  contents: read
+jobs:
+  validar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Baixar código
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Montar código de validação e conferir integridade
+        run: |
+          cat .github/historico-validacao/parte-*.txt > lib/main.dart
+          printf '%s  %s\n' bff5f3eafc963a97b0526419f30037dc82f222d005f9806ce801cd82314d6852 lib/main.dart | sha256sum -c -
+      - name: Preparar Flutter
+        uses: subosito/flutter-action@395322a6cded4e9ed503aebd4cc1965625f8e59a
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+      - name: Instalar dependências
+        run: flutter pub get
+      - name: Confirmar defeito original no controle
+        run: |
+          set +e
+          flutter test candidate/dialog_controller_lifecycle_test.dart --reporter expanded --plain-name 'cancelar novo produto com foco no campo 0' > /tmp/controle.log 2>&1
+          rc=$?
+          set -e
+          cat /tmp/controle.log
+          test "$rc" -ne 0
+          grep -q 'A TextEditingController was used after being disposed' /tmp/controle.log
+      - name: Aplicar hipótese apenas no ambiente temporário
+        run: python3 candidate/transform_dialog_lifecycle.py --apply
+      - name: Verificar análise estática
+        run: flutter analyze lib/main.dart candidate/dialog_controller_lifecycle_test.dart --no-fatal-infos
+      - name: Testar cancelar, salvar, remover e fechar
+        env:
+          TZ: America/Sao_Paulo
+        run: flutter test candidate/dialog_controller_lifecycle_test.dart --reporter expanded
+      - name: Testar modelos existentes
+        env:
+          TZ: America/Sao_Paulo
+        run: flutter test test/app_models_test.dart --reporter expanded
